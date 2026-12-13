@@ -8,7 +8,7 @@ import type {Playlist, PlaylistTrack, UserProfile} from '@/types';
  * InnerTube 쪽은 응답 구조를 구조 탐색으로 더듬어야 했지만 여기는 계약이 있다.
  *
  * 스트림 추출은 여기서 하지 않는다. Data API 는 오디오 주소를 주지 않는다 ——
- * 그쪽은 비인증 InnerTube(IOS 클라이언트)가 계속 맡는다.
+ * 그쪽은 로그인 방식과 상관없이 youtubePlayer.ts(MWEB, 비인증)가 맡는다.
  */
 
 const BASE = 'https://www.googleapis.com/youtube/v3';

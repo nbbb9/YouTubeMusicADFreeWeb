@@ -1,8 +1,18 @@
 import {LIBRARY_BROWSE_ID, SPECIAL_PLAYLISTS} from '@/config';
 import type {Playlist, PlaylistTrack} from '@/types';
 
-import {innertube} from './innertube';
+import {innertube, readLoggedOut} from './innertube';
+import type {InnertubeResponse} from './innertube';
 import {parsePlaylists, parseTracks} from './parse';
+import {census} from './walk';
+
+/** 세션이 풀렸다. 쿠키는 들고 있지만 유튜브가 로그아웃 상태로 답한다. */
+export class SignedOutError extends Error {
+  constructor() {
+    super('로그인이 만료되었습니다. 새로고침한 뒤 다시 연결해 주세요.');
+    this.name = 'SignedOutError';
+  }
+}
 
 /**
  * 보관함.
@@ -13,10 +23,13 @@ import {parsePlaylists, parseTracks} from './parse';
 export async function fetchLibrary(cookie: string): Promise<Playlist[]> {
   const data = await innertube('browse', {browseId: LIBRARY_BROWSE_ID}, {cookie});
   const playlists = parsePlaylists(data);
+  if (playlists.length === 0) {
+    reportEmpty('보관함', data);
+  }
 
   /*
-   * '좋아요 표시한 동영상'·'나중에 볼 동영상'은 목록 응답에 안 들어 있다.
-   * 계정에 항상 존재하므로 직접 앞에 붙인다. 제목은 조회해 보고 채운다.
+   * '좋아요 표시한 동영상'·'나중에 볼 동영상'은 목록 응답에 들어 있기도 하고 빠져
+   * 있기도 하다. 계정에 항상 존재하므로, 빠져 있으면 직접 앞에 붙인다.
    */
   const known = new Set(playlists.map(item => item.id));
   const specials: Playlist[] = SPECIAL_PLAYLISTS.filter(item => !known.has(item.id)).map(item => ({
@@ -34,5 +47,27 @@ export async function fetchPlaylistTracks(
   playlistId: string,
 ): Promise<PlaylistTrack[]> {
   const data = await innertube('browse', {browseId: `VL${playlistId}`}, {cookie});
-  return parseTracks(data);
+  const tracks = parseTracks(data);
+
+  if (tracks.length === 0) {
+    /*
+     * 세션이 풀린 채 비공개 목록을 부르면 유튜브는 오류가 아니라 200 으로 "존재하지 않는
+     * 재생목록"을 준다. 그대로 두면 화면이 "곡이 없습니다"라고 말해 원인을 가린다.
+     */
+    if (readLoggedOut(data) === true) {
+      throw new SignedOutError();
+    }
+    reportEmpty(`재생목록 ${playlistId}`, data);
+  }
+  return tracks;
+}
+
+/**
+ * 하나도 못 읽었을 때 응답의 모양을 남긴다.
+ *
+ * 정말 빈 목록일 수도 있고, 유튜브가 모양을 바꿔 파서가 못 알아본 것일 수도 있다.
+ * 이 한 줄이 없으면 둘을 구분할 수 없다. 메뉴·단축키 안내가 섞이지 않게 본문만 센다.
+ */
+function reportEmpty(what: string, data: InnertubeResponse): void {
+  console.info(`[library] ${what} 0개 / ${census(data.contents) || '본문 없음'}`);
 }

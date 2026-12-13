@@ -31,19 +31,25 @@ function playlistId(renderer: Node): string {
   return typeof id === 'string' && id.startsWith('VL') ? id.slice(2) : '';
 }
 
+/**
+ * 새 레이아웃은 재생목록도 영상도 같은 이름(lockupViewModel)으로 온다.
+ * 무엇인지는 이름이 아니라 contentType 이 말한다.
+ */
+const isVideoLockup = (renderer: Node): boolean =>
+  renderer.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO';
+
 /** lockupViewModel 의 제목은 metadata 안쪽에 있다. */
 function lockupTitle(renderer: Node): string {
   const metadata = findNode(
-    renderer,
+    renderer.metadata ?? renderer,
     node => isNode(node.title) && 'content' in (node.title as Node),
   );
-  const title = metadata?.title;
-  return isNode(title) && typeof title.content === 'string' ? title.content : '';
+  return readText(metadata?.title);
 }
 
 function toPlaylist(renderer: Node): Playlist | null {
   const id = playlistId(renderer);
-  if (!id) {
+  if (!id || isVideoLockup(renderer)) {
     return null;
   }
 
@@ -97,57 +103,95 @@ function cleanArtist(name: string): string {
   return name.replace(/\s*-\s*Topic$/, '').trim();
 }
 
-function toTrack(renderer: Node): PlaylistTrack | null {
-  const videoId = typeof renderer.videoId === 'string' ? renderer.videoId : '';
-  if (!VIDEO_ID.test(videoId)) {
+/** 재생할 수 있는 곡만 통과시킨다. 어느 모양에서 읽었든 기준은 같다. */
+function playable(track: PlaylistTrack): PlaylistTrack | null {
+  if (!VIDEO_ID.test(track.videoId) || !track.title) {
     return null;
   }
+  return {...track, artist: cleanArtist(track.artist)};
+}
 
-  const title = readText(renderer.title);
-  if (!title) {
-    return null;
-  }
-
-  const artist =
-    readText(renderer.shortBylineText) ||
-    readText(renderer.longBylineText) ||
-    readText(renderer.ownerText) ||
-    readText(renderer.videoInfo);
-
-  const duration =
-    readText(renderer.lengthText) ||
-    (typeof renderer.lengthSeconds === 'string' ? renderer.lengthSeconds : '');
-
-  return {
-    videoId,
-    title,
-    artist: cleanArtist(artist),
-    duration,
+/** 옛 렌더러(…VideoRenderer)의 한 줄. */
+function rendererToTrack(renderer: Node): PlaylistTrack | null {
+  return playable({
+    videoId: typeof renderer.videoId === 'string' ? renderer.videoId : '',
+    title: readText(renderer.title),
+    artist:
+      readText(renderer.shortBylineText) ||
+      readText(renderer.longBylineText) ||
+      readText(renderer.ownerText) ||
+      readText(renderer.videoInfo),
+    duration:
+      readText(renderer.lengthText) ||
+      (typeof renderer.lengthSeconds === 'string' ? renderer.lengthSeconds : ''),
     thumbnailUrl: readThumbnail(renderer.thumbnail ?? renderer),
-  };
+  });
+}
+
+/** 배지에는 길이 말고 '라이브' 같은 말도 온다. 3:21 · 1:02:33 꼴만 길이로 본다. */
+const DURATION = /^\d+(:\d{2}){1,2}$/;
+
+/** 새 레이아웃의 한 줄. */
+function lockupToTrack(renderer: Node): PlaylistTrack | null {
+  if (!isVideoLockup(renderer)) {
+    return null;
+  }
+
+  /* 첫 줄의 첫 칸이 채널 이름이다. 그다음 줄은 조회수와 올린 때. */
+  const row = findNode(renderer.metadata, node => Array.isArray(node.metadataParts));
+  const [channel] = (row?.metadataParts ?? []) as unknown[];
+  const badge = findNode(renderer.contentImage, node => DURATION.test(readText(node.text)));
+
+  return playable({
+    videoId: readText(renderer.contentId),
+    title: lockupTitle(renderer),
+    artist: isNode(channel) ? readText(channel.text) : '',
+    duration: readText(badge?.text),
+    /* 채널 사진도 sources 에 담겨 있다. 항목 전체가 아니라 그림 자리만 본다. */
+    thumbnailUrl: readThumbnail(renderer.contentImage),
+  });
+}
+
+/** 새 레이아웃의 쇼츠. 채널과 길이는 실려 오지 않고, 영상 ID 는 눌렀을 때 갈 곳에만 있다. */
+function shortToTrack(renderer: Node): PlaylistTrack | null {
+  const target = findNode(renderer.onTap, node => typeof node.videoId === 'string');
+  const overlay = renderer.overlayMetadata;
+
+  return playable({
+    videoId: readText(target?.videoId),
+    title: isNode(overlay) ? readText(overlay.primaryText) : '',
+    artist: '',
+    duration: '',
+    thumbnailUrl: readThumbnail(renderer.thumbnailViewModel),
+  });
 }
 
 /**
- * 곡 목록.
+ * 곡 목록에 들어오는 모양들과 각각을 읽는 법. 유튜브가 모양을 더하면 여기 한 줄을 더한다.
  *
- * 두 가지 모양이 모두 들어온다:
- *   playlistVideoRenderer      재생목록 browse 응답(기본)
- *   playlistPanelVideoRenderer next(재생 큐) 응답
+ * 같은 주소(browse VL…)라도 목록에 따라 모양이 다르다 —— 한 계정 안에서 어떤 목록은
+ * 옛 렌더러로 39곡이 읽히는데 '좋아요 표시한 동영상'만 0곡인 일이 있었다.
  */
-const TRACK_RENDERERS = ['playlistVideoRenderer', 'playlistPanelVideoRenderer'] as const;
+const TRACK_READERS: Record<string, (renderer: Node) => PlaylistTrack | null> = {
+  playlistVideoRenderer: rendererToTrack,
+  playlistPanelVideoRenderer: rendererToTrack,
+  lockupViewModel: lockupToTrack,
+  shortsLockupViewModel: shortToTrack,
+};
+const TRACK_NAMES = Object.keys(TRACK_READERS);
 
 export function parseTracks(data: unknown): PlaylistTrack[] {
-  const found = collectNodes(data, node => TRACK_RENDERERS.some(name => isNode(node[name])));
+  const found = collectNodes(data, node => TRACK_NAMES.some(name => isNode(node[name])));
 
   const out: PlaylistTrack[] = [];
   const seen = new Set<string>();
 
   for (const wrapper of found) {
-    const name = TRACK_RENDERERS.find(candidate => isNode(wrapper[candidate]));
+    const name = TRACK_NAMES.find(candidate => isNode(wrapper[candidate]));
     if (!name) {
       continue;
     }
-    const track = toTrack(wrapper[name] as Node);
+    const track = TRACK_READERS[name](wrapper[name] as Node);
     /* 같은 곡이 목록에 두 번 들어 있을 수 있다. 재생 순서는 첫 등장을 따른다. */
     if (track && !seen.has(track.videoId)) {
       seen.add(track.videoId);

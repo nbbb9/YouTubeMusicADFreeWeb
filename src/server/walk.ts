@@ -53,7 +53,7 @@ export function collectNodes(
   return out;
 }
 
-/** runs / simpleText / 문자열을 하나로 읽는다. */
+/** runs / simpleText / content / 문자열을 하나로 읽는다. content 는 새 레이아웃(…ViewModel)의 글자다. */
 export function readText(value: unknown): string {
   if (typeof value === 'string') {
     return value;
@@ -68,15 +68,63 @@ export function readText(value: unknown): string {
   if (Array.isArray(runs)) {
     return runs.map(run => (isNode(run) && typeof run.text === 'string' ? run.text : '')).join('');
   }
-  return '';
+  return typeof value.content === 'string' ? value.content : '';
+}
+
+/**
+ * 그림 주소가 담기는 자리.
+ *   thumbnails  옛 렌더러(…Renderer)
+ *   sources     새 레이아웃(…ViewModel)
+ */
+const IMAGE_KEYS = ['thumbnails', 'sources'] as const;
+
+interface ImageSource {
+  url: string;
+  width?: number;
+}
+
+/** 주소가 있는 것만. 새 레이아웃은 아이콘도 sources 에 담는데, 거기엔 url 없이 이름만 있다. */
+function readImages(value: unknown): ImageSource[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is ImageSource => isNode(item) && typeof item.url === 'string')
+    : [];
 }
 
 /** 가장 큰 썸네일. 목록 화면에서 흐릿해 보이지 않을 만큼은 받아 온다. */
 export function readThumbnail(value: unknown): string {
-  const node = findNode(value, candidate => Array.isArray(candidate.thumbnails));
-  const list = (node?.thumbnails ?? []) as Array<{url?: string; width?: number}>;
-  const best = list
-    .filter(item => typeof item.url === 'string')
-    .sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0];
-  return best?.url ?? '';
+  for (const key of IMAGE_KEYS) {
+    const node = findNode(value, candidate => readImages(candidate[key]).length > 0);
+    if (node) {
+      return readImages(node[key]).sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0].url;
+    }
+  }
+  return '';
+}
+
+/**
+ * 응답에 어떤 껍데기가 몇 개 들어 있는지. 하나도 못 읽었을 때 로그에 남길 단서다.
+ *
+ * …ViewModel 도 센다. …Renderer 만 세면 새 레이아웃으로 온 항목이 로그에 안 잡혀
+ * "응답이 비어 있다"로 잘못 읽힌다. 이름과 개수뿐이라 제목이나 ID 는 새지 않는다.
+ */
+export function census(root: unknown, limit = 12): string {
+  const counts = new Map<string, number>();
+  const visit = (value: unknown, depth: number): void => {
+    if (!isNode(value) || depth > 30) {
+      return;
+    }
+    for (const [key, child] of Object.entries(value)) {
+      if (/(Renderer|ViewModel)$/.test(key)) {
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      visit(child, depth + 1);
+    }
+  };
+  visit(root, 0);
+
+  return [...counts]
+    .sort(([, a], [, b]) => b - a)
+    .slice(0, limit)
+    .map(([name, count]) => `${name}=${count}`)
+    .join(' ');
 }

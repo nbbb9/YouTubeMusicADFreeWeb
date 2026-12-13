@@ -1,5 +1,6 @@
 import {NextResponse} from 'next/server';
 
+import {SignedOutError} from '@/server/library';
 import {resolveSource} from '@/server/source';
 
 export const dynamic = 'force-dynamic';
@@ -26,7 +27,8 @@ export async function GET(
         tracks: [],
         error: error instanceof Error ? error.message : '곡 목록을 읽지 못했습니다.',
       },
-      {status: 502},
+      /* 화면은 401 일 때만 이유를 그대로 보여 준다(core/youtube/api.ts). 502 는 던진다. */
+      {status: error instanceof SignedOutError ? 401 : 502},
     );
   }
 }
