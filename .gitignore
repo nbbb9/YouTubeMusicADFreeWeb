@@ -1,0 +1,10 @@
+node_modules/
+.next/
+out/
+.env*.local
+.env.*
+*.tsbuildinfo
+next-env.d.ts
+
+# 서버가 저장하는 자격증명(구글 세션 쿠키·OAuth 토큰). 평문이다 —— 절대 커밋하지 않는다.
+.data/

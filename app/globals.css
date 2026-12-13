@@ -1,0 +1,62 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-canvas text-content;
+    /* 모바일에서 주소창이 들락거려도 레이아웃이 튀지 않게 한다. */
+    overscroll-behavior-y: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 탭 하이라이트는 네이티브 앱처럼 보이지 않게 한다. */
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* 퍼지는 고리. PulseRings 가 쓴다. */
+@keyframes ytm-pulse {
+  0% {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+.ytm-pulse {
+  animation-name: ytm-pulse;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+/* 제목이 길 때 옆으로 흐른다. MarqueeText 가 쓴다. */
+@keyframes ytm-marquee {
+  0%,
+  10% {
+    transform: translateX(0);
+  }
+  90%,
+  100% {
+    transform: translateX(var(--marquee-shift));
+  }
+}
+
+.ytm-marquee {
+  animation-name: ytm-marquee;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
