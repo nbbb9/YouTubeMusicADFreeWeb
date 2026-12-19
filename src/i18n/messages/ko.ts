@@ -57,9 +57,11 @@ export const ko = {
 
   'playlist.loadingTracks': '곡을 불러오는 중…',
   'playlist.loadFailed': '곡을 불러오지 못했습니다.\n({error})',
+  'playlist.retry': '다시 시도',
   'playlist.noTracks': '곡이 없습니다.',
   'playlist.back': '보관함으로 돌아가기',
   'playlist.trackCount': '{count}곡',
+  'playlist.trackCountMore': '{count}곡 이상',
   'playlist.playAll': '전체 재생',
   'playlist.playTrack': '{title} 재생',
 

@@ -70,12 +70,21 @@ export const AppShell = () => {
     async (playlistId: string) => {
       const result = await fetchPlaylistTracks(playlistId);
       if (result.tracks.length) {
-        player.actions.play(result.tracks, 0);
+        player.actions.play(result.tracks, 0, {playlistId, cursor: result.cursor});
         setTab('PLAYER');
       }
     },
     [player.actions],
   );
+
+  /** 열어 둔 재생목록을 그 곡부터 건다. 아직 안 받은 뒤쪽은 대기열이 이어 받는다. */
+  const playOpened = (index: number) => {
+    const opened = library.tracks;
+    if (opened?.tracks.length) {
+      player.actions.play(opened.tracks, index, opened);
+      setTab('PLAYER');
+    }
+  };
 
   const handleSleepStart = useCallback(() => {
     void playPlaylist(sleep.settings.playlistId);
@@ -149,21 +158,12 @@ export const AppShell = () => {
         <PlaylistDetailScreen
           playlist={openedPlaylist}
           data={library.tracks}
+          more={library.more}
           isLoading={library.isTracksLoading}
           currentVideoId={player.track.videoId}
           onBack={() => setOpenedPlaylist(null)}
-          onPlayAll={() => {
-            const tracks = library.tracks?.tracks ?? [];
-            if (tracks.length) {
-              player.actions.play(tracks, 0);
-              setTab('PLAYER');
-            }
-          }}
-          onSelectTrack={index => {
-            const tracks = library.tracks?.tracks ?? [];
-            player.actions.play(tracks, index);
-            setTab('PLAYER');
-          }}
+          onPlayAll={() => playOpened(0)}
+          onSelectTrack={playOpened}
         />
       );
     }
@@ -229,10 +229,11 @@ export const AppShell = () => {
       <PlaylistQueueSheet
         visible={sheets.queue.isOpen}
         tracks={player.queue}
+        more={player.more}
         currentVideoId={player.track.videoId}
         onClose={sheets.queue.close}
         onSelect={index => {
-          player.actions.play(player.queue, index);
+          player.actions.select(index);
           sheets.queue.close();
         }}
       />

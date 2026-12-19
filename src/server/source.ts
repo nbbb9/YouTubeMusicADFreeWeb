@@ -1,5 +1,5 @@
 import {SPECIAL_PLAYLISTS} from '@/config';
-import type {Playlist, PlaylistTrack, UserProfile} from '@/types';
+import type {Playlist, TrackPage, UserProfile} from '@/types';
 
 import {readCredentials} from './credentials';
 import {fetchChannel, fetchPlaylistItems, fetchPlaylists} from './dataApi';
@@ -22,7 +22,8 @@ export interface LibrarySource {
   readonly savedAt: string;
   profile(): Promise<UserProfile>;
   playlists(): Promise<Playlist[]>;
-  tracks(playlistId: string): Promise<PlaylistTrack[]>;
+  /** 곡 목록의 한 쪽. cursor 는 앞 쪽이 준 표이고, 비어 있으면 첫 쪽이다. */
+  tracks(playlistId: string, cursor: string): Promise<TrackPage>;
 }
 
 /* ── 구글 로그인 ──────────────────────────────────────────── */
@@ -61,8 +62,9 @@ class OauthSource implements LibrarySource {
     return [{id: likes, title, subtitle: '', thumbnailUrl: ''}, ...playlists];
   }
 
-  tracks(playlistId: string): Promise<PlaylistTrack[]> {
-    return fetchPlaylistItems(this.accessToken, playlistId);
+  /** Data API 쪽은 한 번에 모아서 준다(dataApi 의 상한까지). 이어 받을 표가 없다. */
+  async tracks(playlistId: string): Promise<TrackPage> {
+    return {tracks: await fetchPlaylistItems(this.accessToken, playlistId), cursor: ''};
   }
 }
 
@@ -88,8 +90,8 @@ class CookieSource implements LibrarySource {
     return fetchLibrary(this.cookie);
   }
 
-  tracks(playlistId: string): Promise<PlaylistTrack[]> {
-    return fetchPlaylistTracks(this.cookie, playlistId);
+  tracks(playlistId: string, cursor: string): Promise<TrackPage> {
+    return fetchPlaylistTracks(this.cookie, playlistId, cursor);
   }
 }
 

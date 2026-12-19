@@ -50,9 +50,11 @@ export const ja: Messages = {
 
   'playlist.loadingTracks': '曲を読み込み中…',
   'playlist.loadFailed': '曲を読み込めませんでした。\n({error})',
+  'playlist.retry': '再試行',
   'playlist.noTracks': '曲がありません。',
   'playlist.back': 'ライブラリに戻る',
   'playlist.trackCount': '{count} 曲',
+  'playlist.trackCountMore': '{count} 曲以上',
   'playlist.playAll': 'すべて再生',
   'playlist.playTrack': '{title} を再生',
 

@@ -4,16 +4,33 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 
 import {EMPTY_TRACK} from '@/config';
 import {useTranslate} from '@/i18n';
-import type {PlaylistTrack, TrackState} from '@/types';
+import type {LoadMore, PagedTracks, PlaylistTrack, TrackState} from '@/types';
 
 import {audioUrl, fetchTrackDetail} from './api';
 import type {TrackDetail} from './api';
 import {bindMediaSession, publishNowPlaying, publishPosition} from './mediaSession';
+import {useLoadMore} from './useLoadMore';
 import {useStartGrace} from './useStartGrace';
 
+/** 남은 곡이 이만큼이면 뒤쪽을 이어 받는다. 한 번 실패해도 곡이 넘어갈 때마다 다시 해 볼 여유다. */
+const QUEUE_AHEAD = 5;
+
+/** 아직 아무것도 안 걸었을 때의 대기열. 그릴 때마다 새 배열이면 효과가 매번 다시 돈다. */
+const EMPTY_QUEUE: PlaylistTrack[] = [];
+
 export interface PlayerActions {
-  /** 재생목록을 걸고 그중 한 곡부터 시작한다. */
-  play(tracks: PlaylistTrack[], index: number): void;
+  /**
+   * 재생목록을 걸고 그중 한 곡부터 시작한다.
+   *
+   * 목록에 안 받은 뒤쪽이 있으면 rest 로 어디서 이어 받을지 알려 준다.
+   */
+  play(
+    tracks: PlaylistTrack[],
+    index: number,
+    rest?: Pick<PagedTracks, 'playlistId' | 'cursor'>,
+  ): void;
+  /** 걸려 있는 대기열 안에서 곡을 고른다. */
+  select(index: number): void;
   toggle(): void;
   next(): void;
   prev(): void;
@@ -27,6 +44,8 @@ export interface Player {
   track: TrackState;
   /** 지금 걸려 있는 재생목록. 재생목록 시트가 읽는다. */
   queue: PlaylistTrack[];
+  /** 대기열의 뒤쪽. */
+  more: LoadMore;
   actions: PlayerActions;
   /** 트리에 심어야 하는 오디오 엘리먼트의 ref. */
   audioRef: React.RefObject<HTMLAudioElement | null>;
@@ -45,7 +64,9 @@ export interface Player {
 export function usePlayer(): Player {
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const [queue, setQueue] = useState<PlaylistTrack[]>([]);
+  const [loaded, setLoaded] = useState<PagedTracks | null>(null);
+  const queue = loaded?.tracks ?? EMPTY_QUEUE;
+  const more = useLoadMore(loaded, setLoaded);
   const [index, setIndex] = useState(-1);
   const [track, setTrack] = useState<TrackState>(EMPTY_TRACK);
 
@@ -173,11 +194,18 @@ export function usePlayer(): Player {
     [grace, fail, onPlayRejected],
   );
 
-  const play = useCallback(
-    (tracks: PlaylistTrack[], at: number) => {
-      setQueue(tracks);
+  const play = useCallback<PlayerActions['play']>(
+    (tracks, at, rest) => {
+      setLoaded({tracks, playlistId: rest?.playlistId ?? '', cursor: rest?.cursor ?? ''});
       queueRef.current = tracks;
       void load(tracks, at, true);
+    },
+    [load],
+  );
+
+  const select = useCallback(
+    (at: number) => {
+      void load(queueRef.current, at, true);
     },
     [load],
   );
@@ -326,15 +354,29 @@ export function usePlayer(): Player {
     }
   }, [queue, index]);
 
+  /*
+   * 대기열 이어 받기.
+   *
+   * 긴 목록은 100곡씩 나뉘어 온다. 첫 쪽만 받은 채 시작해도 "전체 재생"이 정말 끝까지 가도록,
+   * 끝이 다가오면 다음 쪽을 붙인다. 실패하면 다음 곡으로 넘어갈 때 다시 해 본다.
+   */
+  const loadMore = more.load;
+  useEffect(() => {
+    if (index >= queue.length - QUEUE_AHEAD) {
+      loadMore();
+    }
+  }, [index, queue.length, loadMore]);
+
   const actions = useMemo<PlayerActions>(
-    () => ({play, toggle, next, prev, seek, setVolume, pause}),
-    [play, toggle, next, prev, seek, setVolume, pause],
+    () => ({play, select, toggle, next, prev, seek, setVolume, pause}),
+    [play, select, toggle, next, prev, seek, setVolume, pause],
   );
 
   return {
     /* 실패한 곡은 준비 중이 아니다 —— 유예 표시가 남아 있어도 오류가 이긴다. */
     track: {...track, isLoading: !track.error && (track.isLoading || grace.isStarting)},
     queue,
+    more,
     actions,
     audioRef,
   };

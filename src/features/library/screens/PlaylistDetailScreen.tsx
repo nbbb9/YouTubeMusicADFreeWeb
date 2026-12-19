@@ -3,13 +3,14 @@
 import React from 'react';
 
 import {useTranslate} from '@/i18n';
-import type {Playlist, PlaylistTracksPayload} from '@/types';
+import type {LoadMore, Playlist, PlaylistTracksPayload} from '@/types';
 
-import {TrackRow} from '../components/TrackRow';
+import {TrackList} from '../components/TrackList';
 
 interface PlaylistDetailScreenProps {
   playlist: Playlist;
   data: PlaylistTracksPayload | null;
+  more: LoadMore;
   isLoading: boolean;
   currentVideoId: string;
   onBack(): void;
@@ -20,6 +21,7 @@ interface PlaylistDetailScreenProps {
 export const PlaylistDetailScreen = ({
   playlist,
   data,
+  more,
   isLoading,
   currentVideoId,
   onBack,
@@ -44,7 +46,9 @@ export const PlaylistDetailScreen = ({
           <h1 className="truncate text-xl font-bold tracking-tight">{playlist.title}</h1>
           <p className="truncate text-[13px] text-contentSubtle">
             {tracks.length > 0
-              ? t('playlist.trackCount', {count: tracks.length})
+              ? t(more.hasMore ? 'playlist.trackCountMore' : 'playlist.trackCount', {
+                  count: tracks.length,
+                })
               : playlist.subtitle}
           </p>
         </div>
@@ -76,15 +80,12 @@ export const PlaylistDetailScreen = ({
             )}
           </div>
         ) : (
-          tracks.map((track, index) => (
-            <TrackRow
-              key={`${track.videoId}-${index}`}
-              track={track}
-              index={index + 1}
-              isCurrent={track.videoId === currentVideoId}
-              onClick={() => onSelectTrack(index)}
-            />
-          ))
+          <TrackList
+            tracks={tracks}
+            currentVideoId={currentVideoId}
+            onSelect={onSelectTrack}
+            more={more}
+          />
         )}
       </div>
     </div>

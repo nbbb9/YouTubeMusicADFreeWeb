@@ -1,9 +1,8 @@
 import {LIBRARY_BROWSE_ID, SPECIAL_PLAYLISTS} from '@/config';
-import type {Playlist, PlaylistTrack} from '@/types';
+import type {Playlist, TrackPage} from '@/types';
 
 import {innertube, readLoggedOut} from './innertube';
-import type {InnertubeResponse} from './innertube';
-import {parsePlaylists, parseTracks} from './parse';
+import {parseCursor, parsePlaylists, parseTracks} from './parse';
 import {census} from './walk';
 
 /** 세션이 풀렸다. 쿠키는 들고 있지만 유튜브가 로그아웃 상태로 답한다. */
@@ -24,7 +23,7 @@ export async function fetchLibrary(cookie: string): Promise<Playlist[]> {
   const data = await innertube('browse', {browseId: LIBRARY_BROWSE_ID}, {cookie});
   const playlists = parsePlaylists(data);
   if (playlists.length === 0) {
-    reportEmpty('보관함', data);
+    reportEmpty('보관함', data.contents);
   }
 
   /*
@@ -42,11 +41,17 @@ export async function fetchLibrary(cookie: string): Promise<Playlist[]> {
   return [...specials, ...playlists];
 }
 
+/**
+ * 곡 목록의 한 쪽(최대 100곡). cursor 가 비어 있으면 첫 쪽이고, 다음 쪽은 앞 쪽이 준 표로
+ * 부른다. 이어 받는 응답은 본문이 contents 가 아니라 onResponseReceivedActions 에 온다.
+ */
 export async function fetchPlaylistTracks(
   cookie: string,
   playlistId: string,
-): Promise<PlaylistTrack[]> {
-  const data = await innertube('browse', {browseId: `VL${playlistId}`}, {cookie});
+  cursor = '',
+): Promise<TrackPage> {
+  const query = cursor ? {continuation: cursor} : {browseId: `VL${playlistId}`};
+  const data = await innertube('browse', query, {cookie});
   const tracks = parseTracks(data);
 
   if (tracks.length === 0) {
@@ -57,17 +62,21 @@ export async function fetchPlaylistTracks(
     if (readLoggedOut(data) === true) {
       throw new SignedOutError();
     }
-    reportEmpty(`재생목록 ${playlistId}`, data);
+    if (cursor) {
+      reportEmpty(`재생목록 ${playlistId} 이어 받기`, data.onResponseReceivedActions);
+    } else {
+      reportEmpty(`재생목록 ${playlistId}`, data.contents);
+    }
   }
-  return tracks;
+  return {tracks, cursor: parseCursor(data)};
 }
 
 /**
  * 하나도 못 읽었을 때 응답의 모양을 남긴다.
  *
  * 정말 빈 목록일 수도 있고, 유튜브가 모양을 바꿔 파서가 못 알아본 것일 수도 있다.
- * 이 한 줄이 없으면 둘을 구분할 수 없다. 메뉴·단축키 안내가 섞이지 않게 본문만 센다.
+ * 이 한 줄이 없으면 둘을 구분할 수 없다. 메뉴·단축키 안내가 섞이지 않게 본문만 받는다.
  */
-function reportEmpty(what: string, data: InnertubeResponse): void {
-  console.info(`[library] ${what} 0개 / ${census(data.contents) || '본문 없음'}`);
+function reportEmpty(what: string, body: unknown): void {
+  console.info(`[library] ${what} 0개 / ${census(body) || '본문 없음'}`);
 }

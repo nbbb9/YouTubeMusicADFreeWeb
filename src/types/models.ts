@@ -55,9 +55,28 @@ export type SessionStatus = 'checking' | 'signedIn' | 'signedOut';
 /** 서버가 내린 결론. 'checking' 은 올 수 없다 —— 확정됐을 때만 보낸다. */
 export type SessionVerdict = Exclude<SessionStatus, 'checking'>;
 
-/** 재생목록 상세 조회 결과. error 가 비어 있지 않으면 실패다. */
-export interface PlaylistTracksPayload {
-  playlistId: string;
+/** 곡 목록의 한 쪽. 긴 목록은 나뉘어 온다. */
+export interface TrackPage {
   tracks: PlaylistTrack[];
+  /** 다음 쪽을 부를 때 쓸 표. 비어 있으면 여기가 끝이다. */
+  cursor: string;
+}
+
+/** 지금까지 이어 붙인 곡 목록. 어느 목록의 것인지 알아야 뒤를 더 부를 수 있다. */
+export interface PagedTracks extends TrackPage {
+  playlistId: string;
+}
+
+/** 재생목록 상세 조회 결과. error 가 비어 있지 않으면 실패다. */
+export interface PlaylistTracksPayload extends PagedTracks {
   error: string;
+}
+
+/** 곡 목록의 뒤쪽을 이어 받는 상태와, 이어 받게 하는 손잡이. */
+export interface LoadMore {
+  hasMore: boolean;
+  isLoading: boolean;
+  /** 이어 받지 못한 이유. 비어 있으면 문제 없다. */
+  error: string;
+  load(): void;
 }

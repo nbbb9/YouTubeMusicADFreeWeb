@@ -1,4 +1,4 @@
-import type {Playlist, PlaylistTrack, SessionVerdict, UserProfile} from '@/types';
+import type {Playlist, PlaylistTrack, SessionVerdict, TrackPage, UserProfile} from '@/types';
 
 /**
  * 서버와 이야기하는 유일한 곳.
@@ -143,14 +143,21 @@ export interface TrackDetail {
   error: string;
 }
 
+/** 곡 목록의 한 쪽. cursor 는 앞 쪽이 준 값이고, 없으면 첫 쪽이다. */
 export async function fetchPlaylistTracks(
   playlistId: string,
-): Promise<{tracks: PlaylistTrack[]; error: string}> {
-  const data = await getJson(`/api/playlist/${encodeURIComponent(playlistId)}`);
+  cursor = '',
+): Promise<TrackPage & {error: string}> {
+  const query = cursor ? `?${new URLSearchParams({cursor}).toString()}` : '';
+  const data = await getJson(`/api/playlist/${encodeURIComponent(playlistId)}${query}`);
   if (!isRecord(data)) {
-    return {tracks: [], error: '곡 목록을 읽지 못했습니다.'};
+    return {tracks: [], cursor: '', error: '곡 목록을 읽지 못했습니다.'};
   }
-  return {tracks: toTracks(data.tracks), error: asString(data.error)};
+  return {
+    tracks: toTracks(data.tracks),
+    cursor: asString(data.cursor),
+    error: asString(data.error),
+  };
 }
 
 export async function fetchTrackDetail(videoId: string): Promise<TrackDetail> {

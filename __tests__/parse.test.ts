@@ -1,7 +1,13 @@
 /**
  * @jest-environment node
  */
-import {parseAccounts, parsePlaylists, parseProfile, parseTracks} from '@/server/parse';
+import {
+  parseAccounts,
+  parseCursor,
+  parsePlaylists,
+  parseProfile,
+  parseTracks,
+} from '@/server/parse';
 
 /**
  * 응답 모양은 앱 버전에서 실기기로 확인한 것을 그대로 쓴다.
@@ -309,6 +315,75 @@ describe('곡 목록 파싱', () => {
   it('같은 곡이 두 번 들어 있으면 첫 등장만 남긴다', () => {
     const item = {playlistVideoRenderer: {videoId: 'dup123XYZ01', title: {simpleText: '중복'}}};
     expect(parseTracks({contents: [item, item]})).toHaveLength(1);
+  });
+});
+
+/*
+ * 새 모양의 이어보기는 실측(2026-12-13). 옛 모양은 이 시험 환경에서 받아 볼 수 없어
+ * youtubei.js 18.3 과 yt-dlp 가 읽는 자리를 따랐다. 명령이 한 겹인 것과 묶음인 것 둘 다 있다.
+ */
+const nextMark = (token: string) => ({
+  continuationItemViewModel: {
+    trigger: 'CONTINUATION_TRIGGER_ON_ITEM_SHOWN',
+    continuationCommand: {innertubeCommand: {continuationCommand: {token}}},
+  },
+});
+const oldMark = (continuationEndpoint: unknown) => ({
+  continuationItemRenderer: {continuationEndpoint},
+});
+
+describe('다음 쪽 표', () => {
+  const track = videoLockup('vid123XYZ01');
+  const page = (items: unknown[], ...below: unknown[]) => ({
+    contents: {
+      sectionListRenderer: {contents: [{itemSectionRenderer: {contents: items}}, ...below]},
+    },
+  });
+
+  /* 목록 아래의 추천 선반도 같은 모양의 이어보기를 단다. 그것을 집으면 추천이 곡으로 섞인다. */
+  it('이어보기가 둘이면 곡과 나란히 있는 쪽을 고른다', () => {
+    expect(parseCursor(page([track, track, nextMark('곡')], nextMark('추천')))).toBe('곡');
+  });
+
+  it.each([
+    ['여러 곡', [track, videoLockup('vid123XYZ02')]],
+    ['한 곡', [track]],
+  ])('추천 쪽 이어보기만 있으면 끝으로 본다(%s)', (_name, items) => {
+    expect(parseCursor(page(items, nextMark('추천')))).toBe('');
+  });
+
+  it('재생목록들과 나란히 있는 이어보기는 곡의 것이 아니다', () => {
+    const shelf = [playlistLockup('PLshelf000001', '추천 목록', ''), nextMark('추천')];
+    expect(parseCursor(page([track], {shelf}))).toBe('');
+  });
+
+  it('이어 받은 응답에서도 찾고, 마지막 쪽이면 비운다', () => {
+    const next = (continuationItems: unknown[]) => ({
+      onResponseReceivedActions: [{appendContinuationItemsAction: {continuationItems}}],
+    });
+    expect(parseCursor(next([track, nextMark('셋째 쪽')]))).toBe('셋째 쪽');
+    expect(parseCursor(next([track]))).toBe('');
+  });
+
+  it.each([
+    ['한 겹', {continuationCommand: {token: '둘째 쪽'}}],
+    [
+      '묶음',
+      {
+        commandExecutorCommand: {
+          commands: [
+            {playlistVotingRefreshPopupCommand: {command: {}}},
+            {continuationCommand: {token: '둘째 쪽'}},
+          ],
+        },
+      },
+    ],
+  ])('옛 모양(playlistVideoRenderer)의 이어보기도 읽는다 — %s', (_name, endpoint) => {
+    const old = {playlistVideoRenderer: {videoId: 'old123XYZ01', title: {simpleText: '옛 모양'}}};
+    const list = {playlistVideoListRenderer: {contents: [old, oldMark(endpoint)]}};
+    expect(parseCursor(page([list], oldMark({continuationCommand: {token: '추천'}})))).toBe(
+      '둘째 쪽',
+    );
   });
 });
 

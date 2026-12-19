@@ -10,24 +10,31 @@ import {SignedOutError, fetchLibrary, fetchPlaylistTracks} from '@/server/librar
  * 모양을 바꿔 파서가 못 알아봤거나. 셋이 화면에 똑같이 보이면 원인을 찾을 수 없다.
  */
 
-/** 유튜브가 이렇게 답했다고 하자. 무엇을 물었는지도 돌려준다. */
-function youtubeAnswers(contents: unknown, loggedOut: boolean | undefined = false) {
+/** 유튜브가 이렇게 답했다고 하자. 무엇을 물었는지도 돌려준다. 이어 받는 응답은 actions 에 온다. */
+function youtubeAnswers(
+  contents: unknown,
+  loggedOut: boolean | undefined = false,
+  actions?: unknown,
+) {
   const mock = jest.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
     Response.json({
       responseContext: {mainAppWebResponseContext: {loggedOut}},
       contents,
+      onResponseReceivedActions: actions,
       /* 본문이 아닌 것. 모든 응답에 딸려 오고 개수도 많아 로그에 섞이면 단서를 덮는다. */
       topbar: {desktopTopbarRenderer: {}},
     }),
   );
   global.fetch = mock as unknown as typeof fetch;
-  return () => JSON.parse(String(mock.mock.calls[0][1]?.body)) as {browseId: string};
+  return () =>
+    JSON.parse(String(mock.mock.calls[0][1]?.body)) as {browseId?: string; continuation?: string};
 }
 
 const playlist = (playlistId: string) => ({
   playlistRenderer: {playlistId, title: {simpleText: `제목 ${playlistId}`}},
 });
 const track = {playlistVideoRenderer: {videoId: 'abc123XYZ01', title: {simpleText: '비밀 제목'}}};
+const nextMark = {continuationItemRenderer: {continuationEndpoint: {token: '둘째 쪽'}}};
 
 const realFetch = global.fetch;
 let log: jest.SpyInstance;
@@ -70,8 +77,36 @@ describe('fetchLibrary', () => {
 describe('fetchPlaylistTracks', () => {
   it('재생목록 ID 앞에 VL 을 붙여 묻는다', async () => {
     const asked = youtubeAnswers([track]);
-    await expect(fetchPlaylistTracks('cookie', 'LL')).resolves.toHaveLength(1);
-    expect(asked().browseId).toBe('VLLL');
+    await expect(fetchPlaylistTracks('cookie', 'LL')).resolves.toMatchObject({
+      tracks: [{videoId: 'abc123XYZ01'}],
+      cursor: '',
+    });
+    expect(asked()).toMatchObject({browseId: 'VLLL'});
+    expect(asked()).not.toHaveProperty('continuation');
+  });
+
+  it('뒤가 더 있으면 다음 쪽을 부를 표를 함께 준다', async () => {
+    youtubeAnswers([track, nextMark]);
+    await expect(fetchPlaylistTracks('cookie', 'LL')).resolves.toMatchObject({cursor: '둘째 쪽'});
+  });
+
+  it('표를 주면 목록 ID 가 아니라 그 표로 묻는다', async () => {
+    const asked = youtubeAnswers(undefined, false, [track]);
+    const page = await fetchPlaylistTracks('cookie', 'LL', '둘째 쪽');
+    expect(page.tracks).toHaveLength(1);
+    expect(asked()).toMatchObject({continuation: '둘째 쪽'});
+    expect(asked()).not.toHaveProperty('browseId');
+  });
+
+  it('이어 받는 도중 로그인이 풀려도 조용히 끝난 척하지 않는다', async () => {
+    youtubeAnswers(undefined, true);
+    await expect(fetchPlaylistTracks('cookie', 'LL', '둘째 쪽')).rejects.toThrow(SignedOutError);
+  });
+
+  it('이어 받은 응답을 못 알아봤으면 그쪽 본문의 이름을 남긴다', async () => {
+    youtubeAnswers({tabRenderer: {}}, false, {futureListViewModel: {}});
+    await fetchPlaylistTracks('cookie', 'LL', '둘째 쪽');
+    expect(log).toHaveBeenCalledWith('[library] 재생목록 LL 이어 받기 0개 / futureListViewModel=1');
   });
 
   /* 유튜브는 이때도 200 을 준다. 빈 목록으로 넘기면 화면이 "곡이 없습니다"라고 말한다. */
@@ -82,14 +117,15 @@ describe('fetchPlaylistTracks', () => {
 
   it('로그인이 풀렸어도 공개 목록은 그대로 열린다', async () => {
     youtubeAnswers([track], true);
-    await expect(fetchPlaylistTracks('cookie', 'PLpublic00001')).resolves.toHaveLength(1);
+    const page = await fetchPlaylistTracks('cookie', 'PLpublic00001');
+    expect(page.tracks).toHaveLength(1);
   });
 
   it.each([false, null])(
     '로그인이 풀렸다는 말이 없으면(%s) 빈 목록은 실패가 아니다',
     async flag => {
       youtubeAnswers(undefined, flag as boolean);
-      await expect(fetchPlaylistTracks('cookie', 'WL')).resolves.toEqual([]);
+      await expect(fetchPlaylistTracks('cookie', 'WL')).resolves.toEqual({tracks: [], cursor: ''});
       expect(log).toHaveBeenCalledWith('[library] 재생목록 WL 0개 / 본문 없음');
     },
   );

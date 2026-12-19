@@ -180,6 +180,12 @@ const TRACK_READERS: Record<string, (renderer: Node) => PlaylistTrack | null> = 
 };
 const TRACK_NAMES = Object.keys(TRACK_READERS);
 
+/** 이 노드가 곡 한 줄을 싸고 있으면 그 곡. */
+function readTrack(wrapper: Node): PlaylistTrack | null {
+  const name = TRACK_NAMES.find(candidate => isNode(wrapper[candidate]));
+  return name ? TRACK_READERS[name](wrapper[name] as Node) : null;
+}
+
 export function parseTracks(data: unknown): PlaylistTrack[] {
   const found = collectNodes(data, node => TRACK_NAMES.some(name => isNode(node[name])));
 
@@ -187,11 +193,7 @@ export function parseTracks(data: unknown): PlaylistTrack[] {
   const seen = new Set<string>();
 
   for (const wrapper of found) {
-    const name = TRACK_NAMES.find(candidate => isNode(wrapper[candidate]));
-    if (!name) {
-      continue;
-    }
-    const track = TRACK_READERS[name](wrapper[name] as Node);
+    const track = readTrack(wrapper);
     /* 같은 곡이 목록에 두 번 들어 있을 수 있다. 재생 순서는 첫 등장을 따른다. */
     if (track && !seen.has(track.videoId)) {
       seen.add(track.videoId);
@@ -199,6 +201,35 @@ export function parseTracks(data: unknown): PlaylistTrack[] {
     }
   }
   return out;
+}
+
+/** 이어보기 표시. 옛 모양과 새 모양. */
+const CONTINUATION_NAMES = ['continuationItemRenderer', 'continuationItemViewModel'] as const;
+
+const isContinuation = (item: unknown): boolean =>
+  isNode(item) && CONTINUATION_NAMES.some(name => isNode(item[name]));
+
+/** 곡과 이어보기 표시가 나란히 든 배열. */
+const isPagedTrackList = (value: unknown): value is unknown[] =>
+  Array.isArray(value) &&
+  value.some(isContinuation) &&
+  value.some(item => isNode(item) && readTrack(item) !== null);
+
+/**
+ * 곡 목록의 다음 쪽을 부를 표(continuation token). 마지막 쪽이면 ''.
+ *
+ * 이어보기 표시는 한 응답에 **둘** 들어 있다. 하나는 곡의 다음 쪽이고, 다른 하나는 목록
+ * 아래에 붙는 추천 선반이다 —— 40곡뿐인 목록에도 추천 쪽은 있다. 아무거나 집으면 추천이
+ * 곡으로 섞이므로 **곡과 같은 배열에 있는 것**만 본다.
+ */
+export function parseCursor(data: unknown): string {
+  const holder = findNode(data, node => Object.values(node).some(isPagedTrackList));
+  const marker = Object.values(holder ?? {})
+    .find(isPagedTrackList)
+    ?.find(isContinuation);
+  /* 표를 감싸는 명령은 모양마다 겹 수가 다르다. 표를 직접 든 것을 찾는다. */
+  const command = findNode(marker, node => typeof node.token === 'string');
+  return readText(command?.token);
 }
 
 /**

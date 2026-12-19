@@ -3,13 +3,14 @@
 import React from 'react';
 
 import {BottomSheet} from '@/design';
-import {TrackRow} from '@/features/library/components/TrackRow';
+import {TrackList} from '@/features/library/components/TrackList';
 import {useTranslate} from '@/i18n';
-import type {PlaylistTrack} from '@/types';
+import type {LoadMore, PlaylistTrack} from '@/types';
 
 interface PlaylistQueueSheetProps {
   visible: boolean;
   tracks: PlaylistTrack[];
+  more: LoadMore;
   currentVideoId: string;
   onClose(): void;
   onSelect(index: number): void;
@@ -19,6 +20,7 @@ interface PlaylistQueueSheetProps {
 export const PlaylistQueueSheet = ({
   visible,
   tracks,
+  more,
   currentVideoId,
   onClose,
   onSelect,
@@ -31,15 +33,12 @@ export const PlaylistQueueSheet = ({
 
       {tracks.length ? (
         <div className="px-2 pb-6">
-          {tracks.map((track, index) => (
-            <TrackRow
-              key={`${track.videoId}-${index}`}
-              track={track}
-              index={index + 1}
-              isCurrent={track.videoId === currentVideoId}
-              onClick={() => onSelect(index)}
-            />
-          ))}
+          <TrackList
+            tracks={tracks}
+            currentVideoId={currentVideoId}
+            onSelect={onSelect}
+            more={more}
+          />
         </div>
       ) : (
         <div className="grid place-items-center px-8 py-16">

@@ -50,9 +50,11 @@ export const en: Messages = {
 
   'playlist.loadingTracks': 'Loading songs…',
   'playlist.loadFailed': "Couldn't load the songs.\n({error})",
+  'playlist.retry': 'Try again',
   'playlist.noTracks': 'No songs here.',
   'playlist.back': 'Back to library',
   'playlist.trackCount': '{count} song|{count} songs',
+  'playlist.trackCountMore': '{count}+ songs',
   'playlist.playAll': 'Play all',
   'playlist.playTrack': 'Play {title}',
 

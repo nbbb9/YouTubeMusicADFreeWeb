@@ -3,9 +3,10 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 
 import {LIBRARY_TIMEOUT_MS} from '@/config';
-import type {Playlist, PlaylistTracksPayload} from '@/types';
+import type {LoadMore, Playlist, PlaylistTracksPayload} from '@/types';
 
 import {fetchLibrary, fetchPlaylistTracks} from './api';
+import {useLoadMore} from './useLoadMore';
 
 export interface Library {
   playlists: Playlist[];
@@ -13,6 +14,8 @@ export interface Library {
   /** 열어 본 재생목록의 곡 목록. 아직 안 열었으면 null. */
   tracks: PlaylistTracksPayload | null;
   isTracksLoading: boolean;
+  /** 열어 본 재생목록의 뒤쪽. */
+  more: LoadMore;
   refresh(): void;
   open(playlistId: string): void;
   clearTracks(): void;
@@ -29,6 +32,7 @@ export function useLibrary(enabled: boolean): Library {
   const [isLoading, setLoading] = useState(false);
   const [tracks, setTracks] = useState<PlaylistTracksPayload | null>(null);
   const [isTracksLoading, setTracksLoading] = useState(false);
+  const more = useLoadMore(tracks, setTracks);
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -58,17 +62,27 @@ export function useLibrary(enabled: boolean): Library {
     };
   }, [refresh]);
 
+  /** open() 호출마다 하나씩 올라가는 번호. 늦게 온 응답이 지금 연 목록의 것인지 가린다. */
+  const openSeq = useRef(0);
+
   const open = useCallback((playlistId: string) => {
+    const seq = ++openSeq.current;
+    const show = (result: PlaylistTracksPayload) => {
+      if (openSeq.current === seq) {
+        setTracks(result);
+        setTracksLoading(false);
+      }
+    };
+
     /* 이전 목록을 지워 두어야 다른 재생목록의 곡이 잠깐 보이는 일이 없다. */
     setTracks(null);
     setTracksLoading(true);
     fetchPlaylistTracks(playlistId)
-      .then(result => setTracks({playlistId, ...result}))
-      .catch(() => setTracks({playlistId, tracks: [], error: '곡 목록을 읽지 못했습니다.'}))
-      .finally(() => setTracksLoading(false));
+      .then(result => show({playlistId, ...result}))
+      .catch(() => show({playlistId, tracks: [], cursor: '', error: '곡 목록을 읽지 못했습니다.'}));
   }, []);
 
   const clearTracks = useCallback(() => setTracks(null), []);
 
-  return {playlists, isLoading, tracks, isTracksLoading, refresh, open, clearTracks};
+  return {playlists, isLoading, tracks, isTracksLoading, more, refresh, open, clearTracks};
 }
